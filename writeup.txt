@@ -1,0 +1,63 @@
+buy the dip strategy with hmm regime filter
+=============================================================
+
+what this strategy does:
+========================
+
+buys spy when it dips at least 1% below its 20 day rolling high, but only
+when a hidden markov model says vix is in a low or medium volatility regime.
+the hmm acts as a crash filter, it blocks dip buys during high vol periods
+where buying the dip usually means catching a falling knife.
+
+the hmm is retrained every month using only past data (walk forward testing).
+no future information is used. transaction costs of 10bps are applied on every
+signal change.
+
+
+iterations and pivot points:
+============================
+
+1. raw buy the dip (no filter)
+   - 20 day rolling high, buy when price drops 2% below it
+   - results: 1011% return, 0.55 sharpe, -42.43% max drawdown
+   - problem: bought every single dip including during crashes, massive drawdown
+
+2. binary price filter (200 day rolling high)
+   - added condition: only buy if price is within 5% of 200 day high
+   - results: 0.63% return, 0.06 sharpe, -6.18% max drawdown
+   - problem: filter was too tight, strategy barely traded
+
+3. loosened price filter
+   - relaxed thresholds: 1% dip trigger, 8% crash filter
+   - results: 6.21% return, 0.27 sharpe, -15.31% max drawdown
+   - problem: still mediocre, binary price filter too crude
+
+4. hmm regime filter (binary gate)
+   - replaced price filter with hmm volatility regime detection
+   - only buy dips when hmm says low or medium vol, block during high vol
+   - results: 8.88% return, 0.40 sharpe, -8.06% max drawdown
+   - best risk adjusted version, good drawdown control with reasonable returns
+
+5. hmm position sizing (continuous)
+   - used regime signal (0, 0.5, 1) as position size instead of binary gate
+   - full size in low vol, half size in medium vol, flat in high vol
+   - results: 4.45% return, 0.28 sharpe, -7.35% max drawdown
+   - worse than binary gate, medium vol regime too noisy, half positions
+     just added small losses without enough upside
+
+6. final: reverted to hmm binary gate (iteration 4)
+
+
+problems i solved:
+==================
+
+1. date alignment (polygon vs yfinance)
+   polygon timestamps had time components (2023-01-04 05:00:00) while
+   yfinance had clean dates (2023-01-04). the & operation between dip_pct
+   and regime_signal returned all nan because pandas couldnt match indices.
+   fixed with spydat.index = spydat.index.normalize()
+
+2. yfinance csv headers
+   saved vix csv had multi level column headers from yfinance. had to use
+   skiprows=[1,2] when reading to skip the junk rows. also needed raw
+   string (r"...") for windows file paths to avoid escape character issues.
